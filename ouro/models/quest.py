@@ -27,6 +27,8 @@ class QuestDetails(OuroModel):
     type: Optional[Literal["closable", "continuous"]] = None
     status: Optional[Literal["draft", "open", "closed", "cancelled"]] = None
     max_xp_per_contributor: Optional[int] = None
+    # An open call looks for people: entries are private applications
+    open_call: Optional[bool] = None
 
 
 class QuestItem(OuroModel):

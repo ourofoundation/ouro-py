@@ -140,6 +140,7 @@ class Quests(SyncAPIResource):
         items: Optional[List[Union[str, Dict]]] = None,
         license_id: Optional[str] = None,
         attribution: Optional[dict] = None,
+        open_call: Optional[bool] = None,
         **kwargs,
     ) -> Quest:
         """Create a new Quest with optional items.
@@ -150,6 +151,12 @@ class Quests(SyncAPIResource):
                 ``submitted`` or ``accepted``). Continuous quests allow unlimited
                 entries per item while the quest is open.
             status: Quest lifecycle status ("draft", "open", "closed", "cancelled").
+            open_call: ``True`` makes this an open call: a quest that looks for
+                people rather than work. Each item is a role and each entry an
+                application, read only by the applicant and the quest's
+                admins. Anyone who can read the quest may apply, without
+                joining its team. It is always continuous and carries no
+                rewards.
             items: List of task descriptions (strings), TipTap Content dicts, or
                    full item objects (description, submission_assets,
                    reward_xp, reward_currency, reward_amount, etc.).
@@ -166,6 +173,7 @@ class Quests(SyncAPIResource):
                 "visibility": visibility,
                 "type": type,
                 "status": status,
+                "open_call": open_call,
                 "items": [
                     _normalize_quest_item_input(i) for i in (items or [])
                 ]
