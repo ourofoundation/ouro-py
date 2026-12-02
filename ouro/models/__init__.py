@@ -60,6 +60,7 @@ from .money import (
     UsdPurchase,
     UsdTip,
     UsdTransaction,
+    UsdVerification,
 )
 from .notification import Notification
 from .organization import Organization, OrganizationMembership
@@ -224,6 +225,7 @@ __all__ = [
     "UsdPurchase",
     "UsdTip",
     "UsdTransaction",
+    "UsdVerification",
     "User",
     "UserImpact",
     "UserProfile",

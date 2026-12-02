@@ -16,6 +16,7 @@ from ouro.models import (
     UsdPurchase,
     UsdTip,
     UsdTransaction,
+    UsdVerification,
 )
 
 log: logging.Logger = logging.getLogger(__name__)
@@ -46,6 +47,16 @@ class Money(SyncAPIResource):
             return self._parse(BitcoinBalance, self._handle_response(request))
         request = self.client.get("/stripe/wallet/balance")
         return self._parse(UsdBalance, self._handle_response(request))
+
+    def get_verification(self) -> UsdVerification:
+        """Get the account's verification status with Stripe.
+
+        Verifying lifts the monthly spending limit and allows withdrawals to a
+        bank. This asks Stripe, so it is slower than ``get_balance``; the
+        balance's ``onboarded`` says whether the account is verified.
+        """
+        request = self.client.get("/stripe/merchant/status")
+        return self._parse(UsdVerification, self._handle_response(request))
 
     @overload
     def get_transactions(self, currency: Literal["btc"] = "btc") -> List[BitcoinTransaction]: ...

@@ -20,6 +20,7 @@ __all__ = [
     "UsdPurchase",
     "UsdTip",
     "UsdTransaction",
+    "UsdVerification",
 ]
 
 
@@ -40,12 +41,22 @@ class UsdBalance(OuroModel):
     earnings_cents: int = 0
     withdrawable_cents: int = 0
     currency: str = "usd"
+    # Whether the account is verified with Stripe, as last reported to Ouro.
+    # ``money.get_verification()`` asks Stripe for the details.
     onboarded: bool = False
-    transfers_enabled: bool = False
-    payouts_enabled: bool = False
-    payouts_available_soon: bool = False
-    requirements: List[Any] = Field(default_factory=list)
     last_updated: Optional[datetime] = None
+
+
+class UsdVerification(OuroModel):
+    """Stripe's view of the account that receives USD withdrawals."""
+
+    has_account: bool = Field(default=False, alias="hasAccount")
+    onboarded: bool = False
+    transfers_enabled: bool = Field(default=False, alias="transfersEnabled")
+    payouts_enabled: bool = Field(default=False, alias="payoutsEnabled")
+    payouts_available_soon: bool = Field(default=False, alias="payoutsAvailableSoon")
+    # What Stripe is still waiting on, in its own words
+    requirements: List[str] = Field(default_factory=list)
 
 
 class BitcoinTransaction(OuroModel):
