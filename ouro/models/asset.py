@@ -1,3 +1,4 @@
+import os
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional, Union
 from uuid import UUID
@@ -5,6 +6,23 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from ._base import OuroModel
+
+DEFAULT_WEB_ORIGIN = "https://ouro.foundation"
+
+
+def _asset_web_url(url: Optional[str], slug: Optional[str]) -> Optional[str]:
+    """Build a canonical absolute Ouro web URL from an asset's ``url`` or ``slug``."""
+    origin = os.getenv("OURO_FRONTEND_URL", DEFAULT_WEB_ORIGIN).rstrip("/")
+    for raw in (url, slug):
+        if not raw:
+            continue
+        cleaned = raw.strip()
+        if not cleaned:
+            continue
+        if cleaned.startswith(("http://", "https://")):
+            return cleaned
+        return f"{origin}/{cleaned.lstrip('/')}"
+    return None
 
 
 class RichText(OuroModel):
@@ -210,6 +228,11 @@ class Asset(OuroModel):
     slug: Optional[str] = None
     url: Optional[str] = None
 
+    @property
+    def web_url(self) -> Optional[str]:
+        """Canonical absolute web URL for this asset on Ouro."""
+        return _asset_web_url(self.url, self.slug)
+
 
 class AssetRef(OuroModel):
     """A lightweight summary of an asset, as embedded in other objects."""
@@ -226,6 +249,11 @@ class AssetRef(OuroModel):
     created_at: Optional[datetime] = None
     slug: Optional[str] = None
     url: Optional[str] = None
+
+    @property
+    def web_url(self) -> Optional[str]:
+        """Canonical absolute web URL for this asset on Ouro."""
+        return _asset_web_url(self.url, self.slug)
 
 
 class DeleteResult(OuroModel):

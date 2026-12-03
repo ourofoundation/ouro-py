@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import httpx
 from ouro import cli
-from ouro._exceptions import ExternalServiceError, InternalServerError
+from ouro._exceptions import ExternalServiceError, InternalServerError, RouteExecutionError
 from ouro.models.action import Action
 from ouro.resources.assets import Assets
 from ouro.resources.routes import Routes
@@ -814,6 +814,199 @@ class TestActionCli(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["status"], "cancelling")
+
+    def test_wait_multiple_all_mode(self) -> None:
+        id_b = "00000000-0000-0000-0000-000000000002"
+        code, out = self._run(
+            [
+                _FakeResponse({"data": _action("success", id=ACTION_ID)}),
+                _FakeResponse({"data": _action("in-progress", id=id_b)}),
+                _FakeResponse({"data": _action("success", id=id_b)}),
+            ],
+            ["action", "wait", ACTION_ID, id_b, "--json"],
+        )
+
+        self.assertEqual(code, 0)
+        payload = json.loads(out)
+        self.assertEqual([a["action_id"] for a in payload["actions"]], [ACTION_ID, id_b])
+        self.assertEqual([a["status"] for a in payload["actions"]], ["success", "success"])
+
+    def test_wait_multiple_any_mode(self) -> None:
+        id_b = "00000000-0000-0000-0000-000000000002"
+        code, out = self._run(
+            [
+                _FakeResponse({"data": _action("in-progress", id=ACTION_ID)}),
+                _FakeResponse({"data": _action("success", id=id_b)}),
+            ],
+            ["action", "wait", ACTION_ID, id_b, "--any", "--json"],
+        )
+
+        self.assertEqual(code, 0)
+        payload = json.loads(out)
+        self.assertEqual(
+            [(a["action_id"], a["status"]) for a in payload["actions"]],
+            [(ACTION_ID, "in-progress"), (id_b, "success")],
+        )
+
+    def test_wait_multiple_timeout_exits_124(self) -> None:
+        id_b = "00000000-0000-0000-0000-000000000002"
+        code, out = self._run(
+            [
+                _FakeResponse({"data": _action("success", id=ACTION_ID)}),
+                _FakeResponse({"data": _action("in-progress", id=id_b)}),
+            ],
+            ["action", "wait", ACTION_ID, id_b, "--timeout", "0", "--json"],
+        )
+
+        self.assertEqual(code, 124)
+        payload = json.loads(out)
+        self.assertEqual(payload["pending_ids"], [id_b])
+
+    def test_wait_prints_waived_cost(self) -> None:
+        code, out = self._run(
+            [
+                _FakeResponse(
+                    {
+                        "data": _action(
+                            "success",
+                            route={"name": "DFT"},
+                            metadata={
+                                "waived_charge": {
+                                    "amount": 20,
+                                    "currency": "usd",
+                                    "quantity": 321.7,
+                                    "cost_unit": "seconds",
+                                }
+                            },
+                        )
+                    }
+                )
+            ],
+            ["action", "wait", ACTION_ID],
+        )
+
+        self.assertEqual(code, 0)
+        self.assertIn("$0.20 (waived)", out)
+
+
+class TestActionCostAndAssetWebUrl(unittest.TestCase):
+    def test_action_cost_billed_usd(self) -> None:
+        action = Action.model_validate(
+            _action(
+                "success",
+                started_at="2026-12-01T10:00:00+00:00",
+                finished_at="2026-12-01T10:02:30+00:00",
+                usage_record={
+                    "total_cents": 45,
+                    "unit_cost_cents": 1,
+                    "quantity": 45,
+                    "cost_unit": "seconds",
+                    "status": "confirmed",
+                },
+            )
+        )
+        self.assertEqual(action.duration_seconds, 150.0)
+        self.assertEqual(action.cost_usd, 0.45)
+        self.assertEqual(action.cost["total_cents"], 45)
+        self.assertFalse(action.cost["waived"])
+
+    def test_action_cost_waived_usd(self) -> None:
+        action = Action.model_validate(
+            _action(
+                "success",
+                metadata={
+                    "waived_charge": {
+                        "amount": 20,
+                        "currency": "usd",
+                        "quantity": 321.731,
+                        "cost_unit": "seconds",
+                        "runtime": {"billed_seconds": 321.731},
+                    }
+                },
+            )
+        )
+        self.assertEqual(action.cost_usd, 0.2)
+        self.assertTrue(action.cost["waived"])
+        self.assertEqual(action.cost["total_cents"], 20)
+        self.assertEqual(action.cost["runtime"]["billed_seconds"], 321.731)
+
+    def test_action_cost_btc_and_free(self) -> None:
+        btc_action = Action.model_validate(
+            _action(
+                "success",
+                btc_charges=[{"type": "route_usage", "value": -150, "status": "confirmed"}],
+            )
+        )
+        self.assertIsNone(btc_action.cost_usd)
+        self.assertEqual(btc_action.cost["sats"], 150)
+        self.assertEqual(btc_action.cost["direction"], "charged")
+        self.assertFalse(btc_action.cost["waived"])
+
+        free_action = Action.model_validate(_action("success"))
+        self.assertIsNone(free_action.cost)
+        self.assertIsNone(free_action.cost_usd)
+        self.assertIsNone(free_action.duration_seconds)
+
+    def test_wait_actions_skips_completed_and_raises_on_error(self) -> None:
+        id_b = "00000000-0000-0000-0000-000000000002"
+        ouro = _FakeOuro(
+            [
+                _FakeResponse({"data": _action("success", id=ACTION_ID)}),
+                _FakeResponse({"data": _action("in-progress", id=id_b)}),
+                _FakeResponse({"data": _action("success", id=id_b)}),
+            ]
+        )
+        with patch("ouro.resources.routes.time.sleep"):
+            actions = Routes(ouro).wait_actions([ACTION_ID, id_b])
+        self.assertEqual([str(a.id) for a in actions], [ACTION_ID, id_b])
+        # ACTION_ID was polled once; id_b was polled twice
+        self.assertEqual(
+            [req["path"] for req in ouro.client.requests],
+            [f"/actions/{ACTION_ID}", f"/actions/{id_b}", f"/actions/{id_b}"],
+        )
+
+        err_ouro = _FakeOuro(
+            [
+                _FakeResponse(
+                    {
+                        "data": _action(
+                            "error",
+                            id=ACTION_ID,
+                            response={"error": {"message": "upstream failed"}},
+                        )
+                    }
+                )
+            ]
+        )
+        with self.assertRaises(RouteExecutionError):
+            Routes(err_ouro).wait_actions([ACTION_ID], raise_on_error=True)
+
+    def test_asset_web_url_normalizes_slug_and_url(self) -> None:
+        from ouro.models.asset import Asset, AssetRef
+
+        base = {
+            "id": ACTION_ID,
+            "user_id": ACTION_ID,
+            "org_id": ACTION_ID,
+            "team_id": ACTION_ID,
+            "visibility": "public",
+            "asset_type": "post",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "last_updated": "2026-01-01T00:00:00+00:00",
+        }
+        with_url = Asset.model_validate(
+            {**base, "slug": "/posts/alice/hi", "url": "https://ouro.foundation/posts/alice/hi"}
+        )
+        self.assertEqual(with_url.web_url, "https://ouro.foundation/posts/alice/hi")
+
+        slug_leading = Asset.model_validate({**base, "slug": "/posts/alice/hi"})
+        self.assertEqual(slug_leading.web_url, "https://ouro.foundation/posts/alice/hi")
+
+        slug_bare = AssetRef.model_validate({"id": ACTION_ID, "slug": "posts/alice/hi"})
+        self.assertEqual(slug_bare.web_url, "https://ouro.foundation/posts/alice/hi")
+
+        empty = AssetRef.model_validate({"id": ACTION_ID})
+        self.assertIsNone(empty.web_url)
 
 
 if __name__ == "__main__":

@@ -91,6 +91,7 @@ def _note(action: Action) -> Optional[str]:
 
 
 def _summary(action: Action) -> dict:
+    cost = action.cost
     summary = {
         "action_id": str(action.id),
         "status": action.status,
@@ -98,6 +99,8 @@ def _summary(action: Action) -> dict:
         "route_name": (action.route or {}).get("name"),
         "created_at": action.created_at.isoformat() if action.created_at else None,
         "duration": _duration(action),
+        "cost_usd": action.cost_usd,
+        "cost_waived": True if (cost and cost.get("waived")) else None,
         "outputs": _outputs(action),
         "error": (
             _error_message(action.response)
@@ -115,11 +118,17 @@ def _summary(action: Action) -> dict:
 
 
 def _line(summary: dict) -> str:
+    cost_part = None
+    if summary.get("cost_usd") is not None:
+        cost_part = f"${summary['cost_usd']:.2f}"
+        if summary.get("cost_waived"):
+            cost_part += " (waived)"
     parts = [
         summary["status"],
         summary.get("route_name") or summary["route_id"],
         summary["action_id"],
         summary.get("duration") or summary.get("created_at"),
+        cost_part,
     ]
     return "  ".join(str(part) for part in parts if part)
 
@@ -151,24 +160,79 @@ def _exit_code(action: Action) -> int:
     return EXIT_OK if action.is_success or action.is_pending else EXIT_FAILED
 
 
+def _exit_code_many(actions: List[Action]) -> int:
+    codes = [_exit_code(action) for action in actions]
+    if EXIT_FAILED in codes:
+        return EXIT_FAILED
+    if EXIT_CANCELLED in codes:
+        return EXIT_CANCELLED
+    return EXIT_OK
+
+
+def _print_actions(actions: List[Action], as_json: bool) -> None:
+    if as_json:
+        print(json.dumps({"actions": [_summary(action) for action in actions]}))
+        return
+    for action in actions:
+        _print_action(action, False)
+
+
 def _cmd_wait(ouro: Any, args: argparse.Namespace) -> int:
+    action_ids: List[str] = args.action_ids
+    if len(action_ids) == 1:
+        action_id = action_ids[0]
+        try:
+            action = ouro.routes.poll_action(
+                action_id,
+                poll_interval=args.interval,
+                timeout=args.timeout,
+                raise_on_error=False,
+            )
+        except TimeoutError:
+            _print_action(ouro.routes.retrieve_action(action_id), args.json)
+            print(
+                f"Stopped waiting after {args.timeout:g}s. The action is still running, "
+                "not finished; run the same command to keep waiting.",
+                file=sys.stderr,
+            )
+            return EXIT_WAIT_TIMEOUT
+        _print_action(action, args.json)
+        return _exit_code(action)
+
+    mode = "any" if args.any else "all"
     try:
-        action = ouro.routes.poll_action(
-            args.action_id,
+        actions = ouro.routes.wait_actions(
+            action_ids,
+            mode=mode,
             poll_interval=args.interval,
             timeout=args.timeout,
             raise_on_error=False,
         )
-    except TimeoutError:
-        _print_action(ouro.routes.retrieve_action(args.action_id), args.json)
+    except TimeoutError as exc:
+        latest = getattr(exc, "actions", None) or [
+            ouro.routes.retrieve_action(aid) for aid in action_ids
+        ]
+        pending_ids = getattr(exc, "pending_ids", [])
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "actions": [_summary(a) for a in latest],
+                        "pending_ids": pending_ids,
+                    }
+                )
+            )
+        else:
+            for action in latest:
+                _print_action(action, False)
         print(
-            f"Stopped waiting after {args.timeout:g}s. The action is still running, "
-            "not finished; run the same command to keep waiting.",
+            f"Stopped waiting after {args.timeout:g}s. {len(pending_ids)} action(s) "
+            "still running, not finished; run the same command to keep waiting.",
             file=sys.stderr,
         )
         return EXIT_WAIT_TIMEOUT
-    _print_action(action, args.json)
-    return _exit_code(action)
+    _print_actions(actions, args.json)
+    return _exit_code_many(actions)
 
 
 def _cmd_get(ouro: Any, args: argparse.Namespace) -> int:
@@ -235,14 +299,25 @@ def _parser() -> argparse.ArgumentParser:
 
     wait = sub.add_parser(
         "wait",
-        help="Block until an action finishes",
+        help="Block until one or more actions finish",
         description=(
-            "Block until the action finishes, then print its outcome. Exit "
-            "status: 0 success, 1 failed or timed out, 3 cancelled, 124 still "
-            "running after --timeout."
+            "Block until one or more actions finish, then print their outcome. "
+            "Exit status: 0 success, 1 failed or timed out, 3 cancelled, "
+            "124 still running after --timeout."
         ),
     )
-    wait.add_argument("action_id")
+    wait.add_argument("action_ids", nargs="+", metavar="action_id")
+    wait_mode = wait.add_mutually_exclusive_group()
+    wait_mode.add_argument(
+        "--all",
+        action="store_true",
+        help="Wait until every action finishes (default)",
+    )
+    wait_mode.add_argument(
+        "--any",
+        action="store_true",
+        help="Return as soon as any action finishes",
+    )
     wait.add_argument(
         "--timeout",
         type=float,

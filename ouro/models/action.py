@@ -142,6 +142,89 @@ class Action(OuroModel):
         return self.is_pending and self.cancel_requested_at is not None
 
     @property
+    def duration_seconds(self) -> Optional[float]:
+        """Wall-clock seconds from start (or creation) to finish, when completed."""
+        start = self.started_at or self.created_at
+        if not start or not self.finished_at:
+            return None
+        return max((self.finished_at - start).total_seconds(), 0.0)
+
+    @property
+    def cost(self) -> Optional[Dict[str, Any]]:
+        """Normalized cost record for this run, or ``None`` if free / unbilled.
+
+        Reads ``usage_record`` (USD billed), ``btc_charges`` (BTC billed), or
+        ``metadata["waived_charge"]`` (list price of a free run on a paid
+        route, with ``waived: True``).
+        """
+        if isinstance(self.usage_record, dict) and self.usage_record:
+            ur = self.usage_record
+            total_cents = ur.get("total_cents")
+            cost: Dict[str, Any] = {
+                "currency": "usd",
+                "total_cents": total_cents,
+                "total_usd": (
+                    round(total_cents / 100, 4) if total_cents is not None else None
+                ),
+                "unit_cost_cents": ur.get("unit_cost_cents"),
+                "quantity": ur.get("quantity"),
+                "cost_unit": ur.get("cost_unit"),
+                "status": ur.get("status"),
+                "waived": False,
+            }
+            return {k: v for k, v in cost.items() if v is not None}
+
+        if self.btc_charges:
+            usage = next(
+                (c for c in self.btc_charges if isinstance(c, dict) and c.get("type") == "route_usage"),
+                None,
+            )
+            revenue = next(
+                (c for c in self.btc_charges if isinstance(c, dict) and c.get("type") == "route_revenue"),
+                None,
+            )
+            primary = usage or revenue
+            if primary:
+                raw_value = primary.get("value")
+                sats = abs(int(raw_value)) if raw_value is not None else None
+                cost = {
+                    "currency": "btc",
+                    "sats": sats,
+                    "direction": "charged" if usage else "earned",
+                    "status": primary.get("status"),
+                    "waived": False,
+                }
+                return {k: v for k, v in cost.items() if v is not None}
+
+        waived = (self.metadata or {}).get("waived_charge")
+        if isinstance(waived, dict) and waived:
+            currency = waived.get("currency")
+            amount = waived.get("amount")
+            cost = {
+                "currency": currency,
+                "quantity": waived.get("quantity"),
+                "cost_unit": waived.get("cost_unit"),
+                "runtime": waived.get("runtime"),
+                "waived": True,
+            }
+            if currency == "usd" and amount is not None:
+                cost["total_cents"] = amount
+                cost["total_usd"] = round(amount / 100, 4)
+            elif currency == "btc" and amount is not None:
+                cost["sats"] = abs(int(amount))
+            return {k: v for k, v in cost.items() if v is not None}
+
+        return None
+
+    @property
+    def cost_usd(self) -> Optional[float]:
+        """USD cost of this run in dollars (billed, or list price if waived)."""
+        cost = self.cost
+        if not cost or cost.get("currency") != "usd":
+            return None
+        return cost.get("total_usd")
+
+    @property
     def final_data(self) -> Any:
         """The response payload with output assets merged in, as plain data.
 

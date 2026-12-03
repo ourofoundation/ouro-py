@@ -5,7 +5,7 @@ import time
 from datetime import datetime
 from pathlib import PurePath
 import warnings
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 
 from ouro._constants import (
     DEFAULT_POLL_INTERVAL,
@@ -620,6 +620,89 @@ class Routes(SyncAPIResource):
             log.debug(
                 f"Action {action_id} status: {action.status}, "
                 f"waiting {sleep_for}s before next check..."
+            )
+            time.sleep(sleep_for)
+            delay = min(poll_interval, delay * 2)
+
+    def wait_actions(
+        self,
+        action_ids: Sequence[str],
+        *,
+        mode: Literal["all", "any"] = "all",
+        poll_interval: float = DEFAULT_POLL_INTERVAL,
+        timeout: Optional[float] = DEFAULT_POLL_TIMEOUT,
+        raise_on_error: bool = False,
+    ) -> List[Action]:
+        """Poll multiple actions together until ``all`` or ``any`` finish.
+
+        Polls only actions that are still pending on each round, preserving
+        input order in the returned list.
+
+        Args:
+            action_ids: Action IDs to wait on.
+            mode: ``"all"`` (default) waits until every action completes;
+                ``"any"`` returns as soon as at least one completes.
+            poll_interval: Seconds between status checks (default: 10.0),
+                ramping up from ``POLL_RAMP_START``.
+            timeout: Maximum seconds to wait (default: 600). None = wait forever.
+            raise_on_error: If True, raise on the first completed action whose
+                status is ``"error"``.
+
+        Raises:
+            ValueError: If ``mode`` is not ``"all"`` or ``"any"``.
+            TimeoutError: If ``timeout`` passes before the wait condition is
+                met. ``pending_ids`` and ``actions`` are attached to the error.
+        """
+        if mode not in ("all", "any"):
+            raise ValueError(f"mode must be 'all' or 'any'; got {mode!r}")
+
+        ordered_ids = [str(aid) for aid in action_ids]
+        if not ordered_ids:
+            return []
+
+        unique_ids = list(dict.fromkeys(ordered_ids))
+        actions: Dict[str, Action] = {}
+        pending = list(unique_ids)
+        start_time = time.time()
+        delay = min(poll_interval, POLL_RAMP_START)
+
+        while True:
+            still_pending: List[str] = []
+            for aid in pending:
+                action = self.retrieve_action(aid)
+                actions[aid] = action
+                if not action.is_complete:
+                    still_pending.append(aid)
+            pending = still_pending
+
+            done = (not pending) if mode == "all" else (len(pending) < len(unique_ids))
+            if done:
+                result = [actions[aid] for aid in ordered_ids]
+                if raise_on_error:
+                    for action in result:
+                        if action.is_error:
+                            _raise_action_failure(action)
+                return result
+
+            sleep_for = delay
+            if timeout is not None:
+                remaining = timeout - (time.time() - start_time)
+                if remaining <= 0:
+                    exc = TimeoutError(
+                        f"Stopped waiting after {timeout} seconds; "
+                        f"{len(pending)} of {len(unique_ids)} actions still running "
+                        f"({', '.join(pending)})."
+                    )
+                    setattr(exc, "pending_ids", list(pending))
+                    setattr(exc, "actions", [actions[aid] for aid in ordered_ids])
+                    raise exc
+                sleep_for = min(delay, remaining)
+
+            log.debug(
+                "%d/%d actions still pending, waiting %ss before next check...",
+                len(pending),
+                len(unique_ids),
+                sleep_for,
             )
             time.sleep(sleep_for)
             delay = min(poll_interval, delay * 2)
