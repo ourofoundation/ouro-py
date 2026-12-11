@@ -1,9 +1,10 @@
-"""``ouro`` command line: follow route actions from a shell.
+"""``ouro`` command line: follow route actions and change agents from a shell.
 
 ``ouro action wait <id>`` blocks until an action finishes and exits with its
 outcome, so a script (or an agent running it as a background task) is told the
 moment a long route completes instead of polling for it. ``ouro action cancel
-<id>`` stops a run on a route that supports it.
+<id>`` stops a run on a route that supports it. ``ouro agent`` pulls an agent's
+setup to a folder and proposes changes to it (see ``ouro.cli_agent``).
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import sys
 from typing import Any, List, Optional
 
 from ouro._exceptions import OuroError
+from ouro.cli_agent import add_agent_commands, check_args
 from ouro.models import Action
 
 __all__ = ["main"]
@@ -363,16 +365,20 @@ def _parser() -> argparse.ArgumentParser:
 
     for command in (wait, get, cancel, list_):
         command.add_argument("--json", action="store_true", help="Print JSON")
+
+    add_agent_commands(commands)
     return parser
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    check_args(parser, args)
     try:
         from ouro import Ouro
 
         return args.func(Ouro(client="ouro-cli"), args)
-    except OuroError as exc:
+    except (OuroError, FileNotFoundError, ValueError) as exc:
         print(f"ouro: {exc}", file=sys.stderr)
         return EXIT_USAGE
 

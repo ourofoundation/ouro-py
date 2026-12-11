@@ -13,6 +13,7 @@ from ouro._logs import setup_logging
 from ouro.config import Config
 from ouro.realtime.websocket import OuroWebSocket
 from ouro.resources import (
+    Agents,
     Assets,
     Comments,
     Conversations,
@@ -352,6 +353,7 @@ class Ouro:
         self.notifications = Notifications(self)
         self.organizations = Organizations(self)
         self.teams = Teams(self)
+        self.agents = Agents(self)
 
         # A key bound to one organization can't act anywhere else, so it
         # decides the pin unless the caller named one
