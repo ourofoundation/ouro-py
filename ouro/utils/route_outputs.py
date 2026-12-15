@@ -7,7 +7,8 @@ leaves out is read from the request schema's ``default``, and with no default
 the output is off. ``optional`` only means "may be absent depending on the
 run's results". ``embedded_in`` names the output this one goes into while that
 output is on; otherwise it comes back on its own. ``role`` says what the output
-is to its source (see ``resolve_route_output_role``).
+is to its source (see ``resolve_route_output_role``). ``version`` is accepted
+as an older name for the ``variant`` role and read as ``variant``.
 
 Python port of ouro-js ``utils/route-outputs.ts`` and ``utils/lineage.ts``; keep
 the rules in step.
@@ -20,6 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional
 __all__ = [
     "ASSET_LINEAGE_ROLES",
     "describe_route_output_when",
+    "normalize_asset_lineage_role",
     "request_body_json_schema",
     "resolve_route_output_role",
     "resolve_route_outputs",
@@ -28,7 +30,14 @@ __all__ = [
 
 
 #: What an asset is to the asset it came from; see ``Asset.lineage_role``.
-ASSET_LINEAGE_ROLES = ("new", "version", "result", "supporting")
+ASSET_LINEAGE_ROLES = ("new", "variant", "result", "supporting")
+
+
+def normalize_asset_lineage_role(value: Any) -> Any:
+    """Read the older name ``version`` as ``variant``; any other value comes
+    back unchanged. ``variant`` was called ``version`` until asset version
+    history took that word; Ouro stores and returns ``variant``."""
+    return "variant" if isinstance(value, str) and value == "version" else value
 
 
 def resolve_route_output_role(
@@ -44,7 +53,8 @@ def resolve_route_output_role(
     the run's primary output (``"primary_output"``), so one run's outputs stay
     together; for an embedded output, the post it goes into
     (``"embedding_post"``). An output with no source is always ``new``. An
-    undeclared role is ``supporting`` when embedded, otherwise ``result``.
+    undeclared role is ``supporting`` when embedded, otherwise ``result``. A
+    declared ``version`` is read as ``variant``.
     Returns ``{"role": ..., "source": ...}``.
     """
     if embedded:
@@ -57,7 +67,8 @@ def resolve_route_output_role(
         source = "primary_output"
     if source is None:
         return {"role": "new", "source": None}
-    if declared in ASSET_LINEAGE_ROLES:
+    declared = normalize_asset_lineage_role(declared)
+    if isinstance(declared, str) and declared in ASSET_LINEAGE_ROLES:
         return {"role": declared, "source": source}
     return {"role": "supporting" if embedded else "result", "source": source}
 
@@ -187,6 +198,7 @@ def resolve_route_outputs(
         parent = declaration.get("embedded_in") or None
         is_active = active[name]
         when = declaration.get("when")
+        role = normalize_asset_lineage_role(declaration.get("role"))
         resolved.append(
             {
                 "name": name,
@@ -195,8 +207,8 @@ def resolve_route_outputs(
                 "optional": declaration.get("optional") is True,
                 "when": dict(when) if isinstance(when, Mapping) else None,
                 "embedded_in": parent,
-                "role": declaration.get("role")
-                if declaration.get("role") in ASSET_LINEAGE_ROLES
+                "role": role
+                if isinstance(role, str) and role in ASSET_LINEAGE_ROLES
                 else None,
                 "active": is_active,
                 "embedded": bool(is_active and parent and active.get(parent)),

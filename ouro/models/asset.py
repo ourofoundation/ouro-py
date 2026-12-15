@@ -1,10 +1,11 @@
 import os
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import BeforeValidator, Field, model_validator
 
+from ..utils.route_outputs import normalize_asset_lineage_role
 from ._base import OuroModel
 
 DEFAULT_WEB_ORIGIN = "https://ouro.foundation"
@@ -177,10 +178,14 @@ class Attribution(OuroModel):
 
 
 #: What an asset is to the asset it came from (its ``source_id``): a standalone
-#: ``new`` asset, a ``version`` of it (a relaxed CIF), a ``result`` computed
+#: ``new`` asset, a ``variant`` of it (a relaxed CIF), a ``result`` computed
 #: about it (phonons), or ``supporting`` material (a trajectory). Asset lists
-#: show family roots and fold the rest under them.
-AssetLineageRole = Literal["new", "version", "result", "supporting"]
+#: show family roots and fold the rest under them. ``version`` is accepted as
+#: an older name for ``variant`` and read as ``variant``.
+AssetLineageRole = Annotated[
+    Literal["new", "variant", "result", "supporting"],
+    BeforeValidator(normalize_asset_lineage_role),
+]
 
 
 class Asset(OuroModel):
@@ -433,10 +438,23 @@ class AssetLineage(OuroModel):
     asset: AssetLineageNode
     #: Sources up to the family root, nearest first
     sources: List[Asset] = Field(default_factory=list)
+    #: On a variant, its family's newest variant when one came after it
+    latest_variant: Optional[Asset] = None
     #: The whole family for a root; otherwise what came directly from this asset
     derived: List[DerivedAsset] = Field(default_factory=list)
     #: True when ``derived`` stopped at the server's limit (200)
     truncated: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_latest_version(cls, data: Any) -> Any:
+        # A server from before the rename sends ``latest_version``.
+        if isinstance(data, dict) and "latest_version" in data:
+            data = dict(data)
+            older = data.pop("latest_version")
+            if data.get("latest_variant") is None:
+                data["latest_variant"] = older
+        return data
 
 
 class AssetImpact(Engagement):

@@ -491,16 +491,18 @@ class Assets(SyncAPIResource):
     def lineage(self, id: str) -> AssetLineage:
         """What an asset came from and what came from it.
 
-        Every asset has a ``lineage_role``: ``new`` (standalone), ``version``
+        Every asset has a ``lineage_role``: ``new`` (standalone), ``variant``
         (the same thing, improved, like a relaxed CIF), ``result`` (computed
         about its source, like phonons) or ``supporting`` (intermediate or raw,
         like a trajectory). Lists show one entry per family root and fold the
-        rest under it.
+        rest under it. ``version`` is accepted as an older name for
+        ``variant``.
 
         Returns ``sources`` (nearest first, up to the family root) and
         ``derived``: the whole family when ``id`` is a root, otherwise what came
         directly from it. Each derived asset carries the ``run`` that made it.
-        Only assets you can read come back.
+        On a variant, ``latest_variant`` is its family's newest variant when one
+        came after it. Only assets you can read come back.
         """
         request = self.client.get(f"/assets/{id}/lineage")
         return self._parse(AssetLineage, self._handle_response(request))

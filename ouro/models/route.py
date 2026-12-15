@@ -74,7 +74,8 @@ class RouteOutputAssetDeclaration(OuroModel):
     optional: Optional[bool] = None
     # Key of the output this one goes into while that output is created
     embedded_in: Optional[str] = None
-    # What the output is to its source: new, version, result or supporting.
+    # What the output is to its source: new, variant, result or supporting
+    # (``version`` is read as ``variant``).
     # See ``ouro.utils.route_outputs.resolve_route_output_role``.
     role: Optional[AssetLineageRole] = None
 
