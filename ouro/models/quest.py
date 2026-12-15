@@ -34,6 +34,8 @@ class QuestDetails(OuroModel):
 class QuestItem(OuroModel):
     id: Optional[UUID] = None
     quest_id: Optional[UUID] = None
+    # Short task name; description is the optional longer brief
+    name: Optional[str] = None
     description: Optional[RichText] = None
     status: ItemStatus = "pending"
     auto_skipped: bool = False

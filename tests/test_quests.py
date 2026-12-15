@@ -352,6 +352,31 @@ class TestQuestItems(unittest.TestCase):
         self.assertEqual(sent["expected_asset_type"], "file")
         self.assertEqual(sent["sort_order"], 1)
 
+    def test_create_items_sends_name_and_description(self) -> None:
+        ouro = _FakeOuro([_FakeResponse({"data": []})])
+        Quests(ouro).create_items(
+            QUEST_ID,
+            [
+                {"name": "Relax the candidates", "description": "Use **Orb**."},
+                {"name": "Named only"},
+                '{"name": "From JSON", "sort_order": 2}',
+            ],
+        )
+        sent = ouro.client.requests[0]["json"]["items"]
+        self.assertEqual(sent[0]["name"], "Relax the candidates")
+        self.assertIn("description", sent[0])
+        self.assertEqual(sent[1], {"name": "Named only"})
+        self.assertEqual(sent[2]["name"], "From JSON")
+        self.assertEqual(sent[2]["sort_order"], 2)
+
+    def test_update_item_sends_name(self) -> None:
+        ouro = _FakeOuro(
+            [_FakeResponse({"data": {"id": ITEM_ID, "name": "Renamed"}})]
+        )
+        item = Quests(ouro).update_item(QUEST_ID, ITEM_ID, name="Renamed")
+        self.assertEqual(ouro.client.requests[0]["json"]["item"], {"name": "Renamed"})
+        self.assertEqual(item.name, "Renamed")
+
     def test_quest_item_preserves_waiting_metadata(self) -> None:
         item = QuestItem(
             id="00000000-0000-0000-0000-000000000001",

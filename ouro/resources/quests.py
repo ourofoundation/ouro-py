@@ -36,7 +36,7 @@ _UNSET: Any = object()
 def _parse_quest_item(value: Any) -> Optional[Dict[str, Any]]:
     """Return an item object embedded in JSON text, if present."""
     if isinstance(value, dict):
-        if "description" in value:
+        if "description" in value or "name" in value:
             return value
         value = value.get("text")
     elif not isinstance(value, str):
@@ -47,7 +47,9 @@ def _parse_quest_item(value: Any) -> Optional[Dict[str, Any]]:
         parsed = json.loads(value)
     except json.JSONDecodeError:
         return None
-    return parsed if isinstance(parsed, dict) and "description" in parsed else None
+    if not isinstance(parsed, dict):
+        return None
+    return parsed if "description" in parsed or "name" in parsed else None
 
 
 def _normalize_quest_item_input(item: Union[str, Dict]) -> Dict[str, Any]:
@@ -158,8 +160,11 @@ class Quests(SyncAPIResource):
                 joining its team. It is always continuous and carries no
                 rewards.
             items: List of task descriptions (strings), TipTap Content dicts, or
-                   full item objects (description, submission_assets,
-                   reward_xp, reward_currency, reward_amount, etc.).
+                   full item objects (name, description, submission_assets,
+                   reward_xp, reward_currency, reward_amount, etc.). ``name``
+                   is the item's short title and ``description`` its optional
+                   longer brief; an item with no name is named from the first
+                   line of its description.
                    ``submission_assets`` declares what contributors attach,
                    keyed by input name, e.g.
                    ``{"file": {"asset_type": "file"}}``. An item scored
@@ -267,7 +272,9 @@ class Quests(SyncAPIResource):
 
         Args:
             items: List of task descriptions (strings), TipTap Content dicts, or
-                   full item objects.
+                   full item objects. Give an object a short ``name`` and put
+                   details in ``description`` (optional); an item with no
+                   name is named from the first line of its description.
 
         An item object may carry an ``evaluator`` that scores its entries: one
         or more existing routes run as steps, then formulas over their
