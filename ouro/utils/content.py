@@ -224,6 +224,11 @@ def _render_block(
                 except ValueError:
                     pass
             block["displayConfig"] = display_config
+        # The version embedded: keeping it lets a rewrite of the post keep
+        # showing that the asset has changed since.
+        version = attrs.get("version")
+        if isinstance(version, int) and not isinstance(version, bool):
+            block["version"] = version
         rendered = f"```assetComponent\n{_json.dumps(block)}\n```"
         if embeds is not None and not attrs.get("partial"):
             rendered += "\n" + _embed_summary(embeds.get(str(asset_id)), asset_type)

@@ -147,3 +147,16 @@ def test_description_to_markdown_passes_resolved_assets_through():
     assert description_to_markdown(post.content, embedded_assets=post.assets).endswith(
         "↳ structures (dataset)"
     )
+
+
+def test_embed_keeps_its_version():
+    doc = _doc(
+        {"type": "assetComponent", "attrs": {"id": "abc", "assetType": "post", "viewMode": "card", "version": 3}},
+        {"type": "assetComponent", "attrs": {"id": "def", "assetType": "post", "version": None}},
+    )
+
+    assert tiptap_to_markdown(doc) == (
+        '```assetComponent\n{"id": "abc", "assetType": "post", "viewMode": "card", "version": 3}\n```'
+        "\n\n"
+        '```assetComponent\n{"id": "def", "assetType": "post", "viewMode": "card"}\n```'
+    )
