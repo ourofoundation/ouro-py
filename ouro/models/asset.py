@@ -190,6 +190,7 @@ AssetLineageRole = Annotated[
 
 class Asset(OuroModel):
     id: UUID
+    version: Optional[int] = None
     user_id: UUID
     user: Optional[UserProfile] = None
     org_id: UUID
@@ -241,6 +242,8 @@ class Asset(OuroModel):
 
 class AssetRef(OuroModel):
     """A lightweight summary of an asset, as embedded in other objects."""
+
+    version: Optional[int] = None
 
     id: UUID
     name: Optional[str] = None
@@ -365,6 +368,8 @@ class AssetPropertyValue(OuroModel):
     value: Any = None
     uncertainty: Optional[float] = None
     source: Literal["platform", "route"]
+    asset_version: Optional[int] = None
+    freshness: Optional[Literal["current", "changed", "unavailable", "unknown"]] = None
     producer: Optional[str] = None
     method: Optional[str] = None
     conditions: Optional[Dict[str, Any]] = None

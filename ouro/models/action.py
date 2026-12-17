@@ -60,6 +60,9 @@ class Action(OuroModel):
 
     id: UUID
     route_id: UUID
+    route_revision: Optional[UUID] = None
+    effective_parameters: Optional[Dict[str, Any]] = None
+    freshness: Optional[Literal["current", "changed", "unavailable", "unknown"]] = None
     user_id: UUID
     status: ActionStatus
     input_asset_id: Optional[UUID] = None

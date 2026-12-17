@@ -1,4 +1,5 @@
 from typing import Any, Dict, List, Literal, Optional, Union
+from uuid import UUID
 
 from pydantic import Field, model_validator
 
@@ -229,6 +230,8 @@ class RouteData(OuroModel):
     # Agents should consult this when deciding whether to wait inline or
     # request the action handle and check back later via action_id.
     execution_mode: Optional[str] = "sync"
+    execution_version: Optional[str] = None
+    execution_revision: Optional[UUID] = None
     # Empirical mode derived by the platform from recent action history; null
     # until enough samples have been observed. When this differs from
     # ``execution_mode`` the route's declaration is misconfigured.
