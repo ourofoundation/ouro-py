@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from ouro._resource import (
     SyncAPIResource,
@@ -75,6 +75,43 @@ class ConversationMessages:
 
 
 class Conversations(SyncAPIResource):
+    def publish_workspace(
+        self, conversation_id: str, snapshot: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Publish a versioned result in an agent DM without sending a message."""
+        response = self.client.post(
+            f"/conversations/{conversation_id}/workspaces", json=snapshot
+        )
+        return self._handle_response(response)
+
+    def share_selection(
+        self,
+        conversation_id: str,
+        revision_id: str,
+        rows: List[int],
+        *,
+        source: Literal["tool", "result"] = "result",
+    ) -> Dict[str, Any]:
+        """Share selected row indices as the viewer without requesting a turn."""
+        return self.publish_workspace(
+            conversation_id,
+            {"version": 1, "id": revision_id, "source": source, "rows": rows},
+        )
+
+    def workspace_events(
+        self,
+        conversation_id: str,
+        *,
+        kind: Literal["result", "selection"] = "result",
+        after: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
+        """Latest ten events, or the next ten after a position, oldest first."""
+        response = self.client.get(
+            f"/conversations/{conversation_id}/workspaces",
+            params=_strip_none({"kind": kind, "after": after}),
+        )
+        return self._handle_response(response)
+
     def create(
         self,
         member_user_ids: List[str],
