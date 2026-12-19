@@ -202,7 +202,7 @@ def _read_all_rows(checkpoint: Path) -> list[dict]:
     return rows
 
 
-def _process_file(ouro: Ouro, file_obj: Any) -> tuple[str, list[dict]]:
+def _process_file(ouro: Ouro, file_obj: Any) -> tuple[str, Optional[list[dict]]]:
     file_id = str(file_obj.id)
     file_name = getattr(file_obj, "name", None) or file_id
     try:
@@ -211,11 +211,10 @@ def _process_file(ouro: Ouro, file_obj: Any) -> tuple[str, list[dict]]:
         )
     except Exception as exc:  # noqa: BLE001 — resume-friendly
         print(f"  ! actions failed for {file_id}: {exc}", file=sys.stderr, flush=True)
-        return file_id, []
+        return file_id, None  # An empty list means the lookup succeeded.
 
-    actions = bundle.get("as_input") or []
     rows: list[dict] = []
-    for action in actions:
+    for action in bundle.as_input:
         rows.extend(
             _extract_property_rows(
                 file_id=file_id, file_name=file_name, action=action
@@ -251,6 +250,8 @@ def collect_properties(
         futures = {pool.submit(_process_file, ouro, f): f for f in todo}
         for fut in as_completed(futures):
             file_id, rows = fut.result()
+            if rows is None:
+                continue
             _append_checkpoint(checkpoint, file_id, rows)
             completed += 1
             if completed % 100 == 0 or completed == len(todo):
@@ -259,6 +260,11 @@ def collect_properties(
                     f"({len(rows)} props on last)"
                 )
 
+    if completed < len(todo):
+        raise SystemExit(
+            f"Failed to fetch actions for {len(todo) - completed} CIFs. "
+            "Rerun with the same checkpoint to retry before uploading."
+        )
     all_rows = _read_all_rows(checkpoint)
     _log(
         f"Collected {len(all_rows)} property rows across "
@@ -329,8 +335,8 @@ def create_dataset(
     if warning:
         _log(f"  first batch warning: {warning}")
 
-    inserted = int((getattr(dataset, "row_ingest", None) or {}).get("inserted") or 0)
-    skipped = int((getattr(dataset, "row_ingest", None) or {}).get("skipped") or 0)
+    inserted = dataset.row_ingest.inserted if dataset.row_ingest else 0
+    skipped = dataset.row_ingest.skipped if dataset.row_ingest else 0
 
     for i in range(0, len(rest), batch_size):
         chunk = rest[i : i + batch_size]
@@ -357,9 +363,9 @@ def create_dataset(
                 f"Failed to append rows at offset {i} after retries"
             ) from last_exc
 
-        ingest = getattr(updated, "row_ingest", None) or {}
-        inserted += int(ingest.get("inserted") or 0)
-        skipped += int(ingest.get("skipped") or 0)
+        if updated.row_ingest:
+            inserted += updated.row_ingest.inserted
+            skipped += updated.row_ingest.skipped
         if (i // batch_size + 1) % 10 == 0 or i + batch_size >= len(rest):
             _log(
                 f"  appended {min(i + batch_size, len(rest))}/{len(rest)} "
@@ -484,11 +490,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     _log("Schema semantic types:")
     for col in schema:
         _log(
-            f"  {col.get('column_name') or col.get('name')}: "
-            f"type={col.get('data_type') or col.get('type')} "
-            f"semantic={col.get('semantic_type')} "
-            f"ref_kind={col.get('ref_kind')} "
-            f"asset_type={col.get('asset_type')}"
+            f"  {col.name}: type={col.type} semantic={col.semantic_type} "
+            f"ref_kind={col.ref_kind} asset_type={col.asset_type}"
         )
     return 0
 
